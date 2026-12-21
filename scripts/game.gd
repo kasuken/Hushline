@@ -35,6 +35,7 @@ var air := ShaderMaterial.new()
 var m: Mission
 var field: Field
 var camera := Vector2.ZERO
+var reduced_motion := false
 var firing := false
 var trigger_tap := false
 var best := [0, 0, 0]
@@ -49,6 +50,7 @@ func _ready() -> void:
 	for i in 3:
 		best[i] = config.get_value("records", Mission.NAMES[i], 0)
 	sound.muted = config.get_value("audio", "muted", false)
+	reduced_motion = config.get_value("display", "reduced_motion", DisplayServer.accessibility_should_reduce_animation() == 1)
 	add_child(sound)
 	backdrop.show_behind_parent = true
 	add_child(backdrop)
@@ -65,6 +67,7 @@ func _ready() -> void:
 
 func _save() -> void:
 	config.set_value("audio", "muted", sound.muted)
+	config.set_value("display", "reduced_motion", reduced_motion)
 	for i in 3:
 		config.set_value("records", Mission.NAMES[i], best[i])
 	var err := config.save("user://profile.cfg")
@@ -79,6 +82,9 @@ func _set_mode(next: Mode) -> void:
 	backdrop.visible = mode in [Mode.MENU, Mode.HELP]
 	air.set_shader_parameter("rain", backdrop.visible)
 	air.set_shader_parameter("damage", 0.0)
+	air.set_shader_parameter("alarm", 0.0)
+	sound.stop_radio()
+	sound.set_lockdown(mode == Mode.PLAY and m.lockdown)
 	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN if mode == Mode.PLAY else Input.MOUSE_MODE_VISIBLE
 	Input.set_default_cursor_shape(Input.CURSOR_ARROW)
 	hover = ""
@@ -101,6 +107,7 @@ func _start() -> void:
 		field.queue_free()
 	m = Mission.new(selected, sound)
 	field = Field.new(m)
+	field.reduced_motion = reduced_motion
 	field.show_behind_parent = true
 	add_child(field)
 	move_child(field, get_node("Atmosphere").get_index())
@@ -125,6 +132,13 @@ func _input(event: InputEvent) -> void:
 		match event.keycode:
 			KEY_F11:
 				_fullscreen()
+			KEY_F8:
+				reduced_motion = not reduced_motion
+				if field:
+					field.reduced_motion = reduced_motion
+					field.queue_redraw()
+				_save()
+				queue_redraw()
 			KEY_M:
 				_action("audio")
 			KEY_ESCAPE:
@@ -229,12 +243,14 @@ func _physics_process(dt: float) -> void:
 		int(Input.is_physical_key_pressed(KEY_D)) - int(Input.is_physical_key_pressed(KEY_A)),
 		int(Input.is_physical_key_pressed(KEY_S)) - int(Input.is_physical_key_pressed(KEY_W)))
 	camera = camera.lerp(_camera_target(), 1.0 - exp(-dt * 10))
-	field.position = (CENTER - camera).round()
-	var aim := get_local_mouse_position() - field.position - m.player
+	var base := (CENTER - camera).round()
+	var aim := get_local_mouse_position() - base - m.player
 	m.step(dt, motion, aim, Input.is_key_pressed(KEY_SHIFT),
 			firing or trigger_tap, Input.is_physical_key_pressed(KEY_E))
 	trigger_tap = false
+	field.position = base + field.shake().round()
 	air.set_shader_parameter("damage", m.hurt / 0.44)
+	air.set_shader_parameter("alarm", field.alarm_light())
 	field.queue_redraw()
 	queue_redraw()
 	if m.hp <= 0:
@@ -312,7 +328,7 @@ func _menu() -> void:
 	draw_circle(Vector2(367, 313), 2, GRAY)
 	_text("BEST   " + (_clock(best[selected]) if best[selected] else "--:--"), 388, 319, 17, GRAY)
 	_text(Mission.BRIEFS[selected], 77, 361, 21, Color("c2cdd1"))
-	_text("Disable all three relays, then return to extraction.", 77, 391, 21)
+	_text("Disable all three relays, then hold EXFIL for 5 seconds.", 77, 391, 21)
 	_button(DEPLOY, "primary", "DEPLOY", true)
 	for x in [298, 307]:
 		draw_polyline(PackedVector2Array([Vector2(x, 446), Vector2(x + 7, 454), Vector2(x, 462)]), INK, 3)
@@ -359,15 +375,17 @@ func _overlay() -> void:
 		_center("FIELD MANUAL", 201, 52, WHITE, TITLE)
 		var rows := [["Move  /  Sneak", "W A S D   /   Shift"], ["Aim  /  Fire", "Mouse   /   Left click"],
 			["Reload", "R"], ["Disable relay", "Hold E"], ["Pause  /  Resume", "Esc"],
-			["Toggle audio  /  Fullscreen", "M   /   F11"]]
+			["Toggle audio  /  Fullscreen", "M   /   F11"],
+			["Reduced motion: " + ("ON" if reduced_motion else "OFF"), "F8"]]
 		for i in rows.size():
-			var y := 246 + i * 42
+			var y := 243 + i * 36
 			_text(rows[i][0], 495, y, 19)
 			_text(rows[i][1], 494, y, 19, LIME, BODY, 451, HORIZONTAL_ALIGNMENT_RIGHT)
 			draw_line(Vector2(495, y + 13), Vector2(945, y + 13), Color("29353e"))
 		_center("Running and gunfire alert guards. Aim to spot them.", 506, 18, GRAY)
 		_center("Red rings mark footsteps. Avoid red sight cones.", 531, 18, GRAY)
-		_center("Walk over green kits to restore health.", 556, 18, GRAY)
+		_center("Green kits restore health. The last relay triggers", 556, 18, GRAY)
+		_center("Lockdown. Stay in EXFIL for 5 seconds to escape.", 581, 18, GRAY)
 		_button(BACK, "back", "BACK", true)
 		return
 	_center(Mission.NAMES[selected], 245, 22, GRAY, BOLD)
@@ -376,7 +394,7 @@ func _overlay() -> void:
 	var seconds := ceili(m.elapsed) if mode == Mode.WON else int(m.elapsed)
 	_center("%s     /     %d RELAYS     /     %d KILLS" % [_clock(seconds), 3 - m.relays.size(), m.kills], 376, 21)
 	if mode == Mode.PAUSE:
-		_center("Shift   Sneak      E   Interact      R   Reload      M   Audio", 418, 17, GRAY)
+		_center("R   Reload      M   Audio      F8   Reduced motion: " + ("ON" if reduced_motion else "OFF"), 418, 17, GRAY)
 	elif mode == Mode.WON:
 		_center("PERSONAL BEST    " + _clock(best[selected]), 418, 18, LIME)
 	else:
@@ -386,20 +404,27 @@ func _overlay() -> void:
 
 
 func _hud() -> void:
-	var extracting := m.relays.is_empty()
+	var extracting := m.lockdown
 	var accent := LIME if extracting else GOLD
 	draw_rect(Rect2(27, 25, 288, 82), PANEL)
 	draw_rect(Rect2(27, 25, 4, 82), accent)
 	_text(Mission.NAMES[selected], 50, 55, 18, GRAY)
 	_text(_clock(int(m.elapsed)), 245, 55, 18)
-	_text("RETURN TO EXFIL" if extracting else "DISABLE RELAYS", 49, 89, 28, WHITE, BOLD)
-	if not extracting:
+	if m.exfil_left < Mission.EXFIL_DURATION:
+		_text("HOLD EXFIL", 49, 89, 28, WHITE, BOLD)
+		_text("%.1f s" % (ceili(m.exfil_left * 10) / 10.0), 240, 89, 27, LIME, BOLD)
+	elif extracting:
+		_text("RETURN TO EXFIL", 49, 89, 28, WHITE, BOLD)
+	else:
+		_text("DISABLE RELAYS", 49, 89, 28, WHITE, BOLD)
 		_text("%d / 3" % (3 - m.relays.size()), 247, 89, 27, GOLD, BOLD)
 	var map := Rect2(1199, 34, 204.8, 128)
 	draw_rect(map.grow(9), PANEL)
 	draw_rect(map, Color("19252e"))
 	for wall in m.walls:
 		draw_rect(Rect2(map.position + wall.position * 0.08, wall.size * 0.08), Color("49606c"))
+	if extracting:
+		_lockdown_hud(map)
 	for kit in m.kits:
 		var pos := map.position + kit * 0.08
 		draw_line(pos - Vector2(3, 0), pos + Vector2(3, 0), Color("5debbb"), 2)
@@ -439,10 +464,10 @@ func _hud() -> void:
 		draw_rect(Rect2(origin, Vector2(222, 45)), PANEL)
 		_text("HOLD  E   /   DISABLE", origin.x, origin.y + 30, 22, GOLD, BOLD, 222, HORIZONTAL_ALIGNMENT_CENTER)
 		draw_rect(Rect2(origin + Vector2(0, 43), Vector2(222 * m.progress / Mission.LINK, 4)), GOLD)
-	elif m.message_time > 0:
+	elif m.message_time > 0 and not (extracting and m.lockdown_time < 3.0):
 		draw_rect(Rect2(560, 108, 320, 43), PANEL)
 		_center(m.message, 138, 24, LIME, BOLD)
-	if m.elapsed < 9 and m.active == -1:
+	if m.elapsed < 9 and m.active == -1 and not extracting:
 		draw_rect(Rect2(366, 733, 708, 43), PANEL)
 		_center("WASD   Move       SHIFT   Sneak       LMB   Fire       R   Reload       E   Disable       ESC   Pause", 761, 17)
 	if m.hurt > 0:
@@ -454,3 +479,28 @@ func _hud() -> void:
 		draw_line(a, a + v * 9, INK, 4)
 		draw_line(a, a + v * 9, RED if m.hit > 0 else WHITE, 2)
 	draw_circle(mouse, 2, LIME)
+
+
+func _lockdown_hud(map: Rect2) -> void:
+	var warning := m.wave_in <= Mission.DOOR_WARNING and not m.armed_doors.is_empty()
+	var announce := m.lockdown_time < 3.0 and m.exfil_left == Mission.EXFIL_DURATION
+	var box := Rect2(533, 25, 374, 84) if announce or warning else Rect2(569, 25, 302, 49)
+	draw_rect(box, Color("200c13f2"))
+	_corners(box, RED, 11)
+	for side in [-1, 1]:
+		var x: float = box.get_center().x + side * (box.size.x / 2 - 41)
+		for i in 3:
+			var p := Vector2(x + (i - 1) * 9, 60)
+			draw_line(p, p + Vector2(7, -20), RED, 5)
+	_center("LOCKDOWN", 62, 34, RED, TITLE)
+	if announce:
+		_center("GET TO EXTRACTION", 93, 21, WHITE, BOLD)
+	elif warning:
+		_center("REINFORCEMENTS INBOUND", 93, 21, WHITE, BOLD)
+	for door in m.doors:
+		var point := map.position + door * 0.08
+		var span := m.inward(door).orthogonal() * 5
+		draw_line(point - span, point + span, RED, 4)
+		if warning and door in m.armed_doors:
+			var radius := 10.0 if reduced_motion else 8.0 + 4.0 * cos(m.wave_in * TAU)
+			draw_arc(point, radius, 0, TAU, 24, RED, 2)

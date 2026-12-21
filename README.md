@@ -27,10 +27,25 @@ Download `Hushline-Windows-x64.zip` from [Releases](https://github.com/kasuken/H
 
 Choose a map and hit **Deploy**. Find the three gold diamonds on your minimap, hold **E** at each relay, then return to the **EXFIL** circle where you started. You can finish without firing a shot.
 
-- **Watch the corners.** Aim down a lane to reveal guards. Walls block both sight and bullets.
-- **Listen for movement.** Red rings reveal nearby footsteps even when you can't see the guard. Red cones show where guards are looking.
+- **Watch the corners.** Aim to light up a lane. Outside your cone, a small halo reveals nearby threats while the rest of the map stays dim. Walls block both sight and bullets.
+- **Listen for movement.** Red rings reveal nearby footsteps. A rising radio chirp means a guard heard you. A sharp double chirp means you've been spotted.
 - **Choose when to go loud.** Running draws nearby patrols. Gunshots carry farther. Hold **Shift** to sneak past.
 - **Beat your time.** Each map saves your fastest successful extraction locally.
+
+### Lockdown
+
+The third relay trips the alarm. Guards move **45% faster**, spot you from farther away and hunt you even if you sneak. Break their line of sight and head for the green EXFIL circle.
+
+Watch the red doors on the minimap. You have **two seconds** before the first reinforcements enter, including red-armored heavies with twice the health. More waves follow every 15 seconds, with up to two arrivals on Black Dock, three on Switchyard and four on Core Nine.
+
+Stay inside the green EXFIL circle for **five uninterrupted seconds** to escape. You can move and shoot while the ring fills. Stepping outside resets the countdown.
+
+<details>
+<summary>See a security door open on Black Dock</summary>
+
+![A red-armored heavy enters through a security door as the Lockdown warning directs the player to extraction](docs/screenshots/lockdown.png)
+
+</details>
 
 > [!TIP]
 > A green medical kit restores up to 40 health when you walk over it. Leave it in place if you're at full health.
@@ -53,6 +68,7 @@ Choose a map and hit **Deploy**. Find the three gold diamonds on your minimap, h
 | Disable a relay | Hold <kbd>E</kbd> for one second |
 | Pause / resume | <kbd>Esc</kbd> |
 | Toggle sound / fullscreen | <kbd>M</kbd> / <kbd>F11</kbd> |
+| Toggle reduced motion (steady alarm lights, no camera shake) | <kbd>F8</kbd> |
 | Select map / deploy | <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> / <kbd>Enter</kbd> |
 | Open the field manual | <kbd>F1</kbd> on the map screen |
 

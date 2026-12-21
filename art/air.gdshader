@@ -2,6 +2,7 @@ shader_type canvas_item;
 
 uniform bool rain = true;
 uniform float damage = 0.0;
+uniform float alarm = 0.0;
 
 float hash(vec2 p) {
 	vec3 v = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973));
@@ -14,7 +15,8 @@ void fragment() {
 	float edge = smoothstep(0.26, 0.74, length(UV - 0.5));
 	float noise = hash(floor(pt * 1.5));
 	float alpha = edge * 0.46 + noise * 0.072;
-	vec3 color = mix(vec3(0.01, 0.02, 0.04), vec3(0.98, 0.09, 0.04), damage);
+	vec3 color = mix(vec3(0.01, 0.02, 0.04), vec3(0.65, 0.01, 0.04), alarm * edge);
+	color = mix(color, vec3(0.98, 0.09, 0.04), damage);
 	if (rain && pt.y > 76.0 && pt.y < 554.0 && pt.x > 470.0) {
 		vec2 wind = vec2(pt.x + pt.y * 0.27, pt.y - TIME * 390.0);
 		vec2 cell = wind / vec2(21.0, 68.0);

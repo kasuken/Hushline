@@ -2,10 +2,11 @@ extends RefCounted
 
 const CELL := 40.0
 const RADIUS := 17.0
-const SIGHT := 450.0
 const HALF_CONE := 0.78
 
 var guards: Array[Dictionary] = []
+var sight := 450.0
+var radio_call := ""
 var _grid := AStarGrid2D.new()
 var _walls: Array[Rect2] = []
 var _cover: Array[Rect2] = []
@@ -27,22 +28,23 @@ func setup(bounds: Rect2, walls: Array[Rect2], spawns: Array[Vector2]) -> void:
 		_cover.append(wall.grow(RADIUS))
 		_grid.fill_solid_region(Rect2i(_cell(wall.position), Vector2i(wall.size / CELL)))
 	for pos in spawns:
-		guards.append({
-			"pos": pos, "home": pos, "angle": randf_range(-PI, PI),
-			"hp": 65.0, "state": "patrol", "cooldown": 0.0, "aim": 0.0,
-			"target": pos, "timer": 0.0, "repath": 0.0, "path": PackedVector2Array(),
-			"footfall": pos, "step_age": 1.0
-		})
+		spawn(pos, randf_range(-PI, PI))
 
 
-func notify_hit(index: int, player: Vector2) -> void:
-	var g := guards[index]
-	if g.hp > 0.0 and g.state != "alert":
-		_investigate(g, player)
+func spawn(pos: Vector2, angle: float, heavy := false, cooldown := 0.0) -> void:
+	var health := 130.0 if heavy else 65.0
+	guards.append({
+		"pos": pos, "home": pos, "angle": angle, "heavy": heavy,
+		"hp": health, "max_hp": health, "state": "patrol", "cooldown": cooldown, "aim": 0.0,
+		"target": pos, "timer": 0.0, "repath": 0.0, "path": PackedVector2Array(),
+		"footfall": pos, "step_age": 1.0
+	})
 
 
-func step(delta: float, player: Vector2, noise_radius: float) -> Array[Vector2]:
+func step(delta: float, player: Vector2, noise_radius: float, lockdown: bool) -> Array[Vector2]:
 	var shots: Array[Vector2] = []
+	radio_call = ""
+	sight = 600.0 if lockdown else 450.0
 	for g in guards:
 		if g.hp <= 0.0:
 			continue
@@ -51,15 +53,18 @@ func step(delta: float, player: Vector2, noise_radius: float) -> Array[Vector2]:
 		g.timer -= delta
 		var offset: Vector2 = player - g.pos
 		var distance := offset.length()
-		var visible := distance <= SIGHT and (distance < 40 or absf(angle_difference(g.angle, offset.angle())) <= HALF_CONE) \
+		var visible := distance <= sight and (distance < 40 or absf(angle_difference(g.angle, offset.angle())) <= HALF_CONE) \
 				and _clear(g.pos, player, _walls)
 		if visible:
 			if g.state != "alert":
+				radio_call = "radio_contact"
 				g.state = "alert"
 				g.repath = 0.0
 				g.aim = randf_range(0.32, 0.48)
 			g.target = player
 			g.angle = rotate_toward(g.angle, offset.angle(), delta * 5.0)
+			if lockdown:
+				g.aim = minf(g.aim, 0.2)
 			g.aim -= delta
 			if g.aim <= 0.0 and g.cooldown <= 0.0 and absf(angle_difference(g.angle, offset.angle())) < 0.15:
 				shots.append(g.pos)
@@ -68,7 +73,9 @@ func step(delta: float, player: Vector2, noise_radius: float) -> Array[Vector2]:
 				g.path.clear()
 				g.repath = 0.0
 		else:
-			if distance <= noise_radius:
+			if lockdown or distance <= noise_radius:
+				if g.state == "patrol" and distance <= noise_radius and radio_call.is_empty():
+					radio_call = "radio_noise"
 				_investigate(g, player)
 			elif g.state == "alert":
 				_investigate(g, g.target)
@@ -83,7 +90,7 @@ func step(delta: float, player: Vector2, noise_radius: float) -> Array[Vector2]:
 				_route(g, goal)
 			elif g.state == "search" or (visible and distance > 190.0):
 				_route(g, g.target)
-		_move(g, delta)
+		_move(g, delta * (1.45 if lockdown else 1.0))
 		g.step_age += delta
 		if g.footfall.distance_to(g.pos) >= 48:
 			g.footfall = g.pos
