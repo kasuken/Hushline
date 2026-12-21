@@ -1,0 +1,99 @@
+name: Windows release
+
+on:
+  push:
+    tags: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check main history
+    if: github.event_name == 'workflow_dispatch' || github.event.created
+    runs-on: ubuntu-24.04
+    outputs:
+      on_main: ${{ steps.history.outputs.on_main }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the selected commit belongs to main
+        id: history
+        run: |
+          if git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
+            echo 'on_main=true' >> "$GITHUB_OUTPUT"
+          elif [ "$?" -eq 1 ]; then
+            echo "::notice::Skipping commit outside main history."
+          else
+            exit 1
+          fi
+
+  build:
+    name: Build Windows x64
+    needs: check
+    if: needs.check.outputs.on_main == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install verified Godot 4.5.1 editor and Windows template
+        working-directory: ${{ runner.temp }}
+        run: |
+          base=https://github.com/godotengine/godot-builds/releases/download/4.5.1-stable/Godot_v4.5.1-stable
+          curl -fsSL --retry 3 "${base}_linux.x86_64.zip" -o editor.zip
+          curl -fsSL --retry 3 "${base}_export_templates.tpz" -o templates.tpz
+          echo '02ec53d1cc7dbb9cc6355393c61b9ab43d1244751a124f10248a4802830788cd  editor.zip' | sha256sum -c -
+          echo '1998af37f1387684e2c211cdb483daf492fc64dc6b12096bddcdca25b6910c86  templates.tpz' | sha256sum -c -
+          unzip -q editor.zip
+          mv Godot_v4.5.1-stable_linux.x86_64 godot
+          chmod +x godot
+          templates="$HOME/.local/share/godot/export_templates/4.5.1.stable"
+          mkdir -p "$templates"
+          unzip -qj templates.tpz templates/windows_release_x86_64.exe -d "$templates"
+      - name: Import, launch and export the game
+        shell: bash
+        run: |
+          "$RUNNER_TEMP/godot" --headless --import 2>&1 | tee "$RUNNER_TEMP/import.log"
+          "$RUNNER_TEMP/godot" --headless --quit-after 3 2>&1 | tee "$RUNNER_TEMP/launch.log"
+          mkdir -p build
+          "$RUNNER_TEMP/godot" --headless --export-release "Windows Desktop" 2>&1 | tee "$RUNNER_TEMP/export.log"
+          if grep -F 'ERROR:' "$RUNNER_TEMP"/{import,launch,export}.log; then exit 1; fi
+          test -s build/Hushline.exe
+          zip -j Hushline-Windows-x64.zip build/Hushline.exe art/OFL.txt
+          sha256sum Hushline-Windows-x64.zip > Hushline-Windows-x64.zip.sha256
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: windows-x64
+          path: |
+            Hushline-Windows-x64.zip
+            Hushline-Windows-x64.zip.sha256
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    name: Publish GitHub release
+    needs: build
+    if: github.event_name == 'push' && github.event.created && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: windows-x64
+      - name: Release the tagged Windows build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum -c Hushline-Windows-x64.zip.sha256
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
+            --title "Hushline $GITHUB_REF_NAME" \
+            --notes "Extract the Windows x64 ZIP and run Hushline.exe. Built with [Godot Engine](https://godotengine.org/license/)." \
+            Hushline-Windows-x64.zip Hushline-Windows-x64.zip.sha256
