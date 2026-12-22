@@ -33,10 +33,12 @@ func shake() -> Vector2:
 
 func _init(mission: Mission) -> void:
 	m = mission
-	var arena := Arena.new(m)
-	arena.show_behind_parent = true
-	add_child(arena)
-	halo = arena.halo
+	halo = Arena.make_halo()
+	for part in Arena.Layer.values():
+		for area in Arena.areas(part):
+			var arena := Arena.new(m, halo, part, area)
+			arena.show_behind_parent = true
+			add_child(arena)
 
 
 func _glow(p: Vector2, radius: float, color: Color) -> void:
@@ -58,6 +60,10 @@ func _draw() -> void:
 		_beacons()
 	for door in m.doors:
 		_security_door(door)
+	for i in m.doorways.size():
+		_doorway(i)
+	for echo in m.echoes:
+		_echo(echo)
 	for g in m.patrol.guards:
 		if g.hp > 0 and m.can_see(g.pos):
 			_light(g.pos, g.angle, m.patrol.HALF_CONE, m.patrol.sight, Color(RED, 0.24))
@@ -121,6 +127,8 @@ func _beacons() -> void:
 	for i in range(4, m.walls.size()):
 		var wall := m.walls[i]
 		var vertical := wall.size.y > wall.size.x
+		if minf(wall.size.x, wall.size.y) <= 40 and maxf(wall.size.x, wall.size.y) < 320:
+			continue
 		var lamp := wall.get_center()
 		if vertical:
 			lamp.x = wall.end.x - 3
@@ -163,6 +171,44 @@ func _security_door(door: Vector2) -> void:
 		draw_rect(Rect2(side * 66 - 8, -33, 16, 26), INK)
 		draw_rect(Rect2(side * 66 - 5, -30, 10, 20), lamp)
 	draw_set_transform(Vector2.ZERO)
+
+
+# Interior sliding doors: two leaves meet in the middle and retract into the frame.
+func _doorway(i: int) -> void:
+	var door: Dictionary = m.doorways[i]
+	var rect: Rect2 = door.rect
+	var half := maxf(rect.size.x, rect.size.y) / 2
+	var slide: float = (1.0 if door.open else 0.0) if reduced_motion else door.slide
+	slide = slide * slide * (3 - 2 * slide)
+	var lamp := LIME if door.open else Color("ff9a3c")
+	draw_set_transform(rect.get_center(), PI / 2 if rect.size.y > rect.size.x else 0.0)
+	draw_rect(Rect2(-half, -5, half * 2, 10), Color("05090d"))
+	var leaf := (half - 2) * (1 - slide)
+	for side in [-1, 1]:
+		if leaf > 1:
+			var panel := Rect2(-half if side == -1 else half - leaf, -8, leaf, 16)
+			draw_rect(panel, INK)
+			draw_rect(panel.grow(-2), Color("4f606a"))
+			draw_rect(Rect2(panel.position + Vector2(2, 2), Vector2(panel.size.x - 4, 3)), Color("7d919b"))
+			var edge: float = panel.end.x - 6 if side == -1 else panel.position.x + 2
+			draw_rect(Rect2(edge, -5, 4, 10), lamp)
+		draw_rect(Rect2(side * half - 5, -13, 10, 26), INK)
+		draw_rect(Rect2(side * half - 2, -9, 4, 18), lamp)
+	if m.near_door == i:
+		draw_rect(Rect2(-half - 9, -17, half * 2 + 18, 34), Color(LIME, 0.85), false, 2)
+	draw_set_transform(Vector2.ZERO)
+
+
+# Door noise: a lime ring for the player's own racket, a red ping when a guard opens one.
+func _echo(echo: Dictionary) -> void:
+	var ours: bool = echo.ours
+	var span := 0.9 if ours else 0.6
+	var age: float = 1.0 - echo.life / span
+	var radius: float = echo.radius if reduced_motion else echo.radius * (1 - pow(1 - age, 3))
+	var fade: float = echo.life / span
+	var col := LIME if ours else RED
+	draw_arc(echo.pos, radius, 0, TAU, 96, Color(col, 0.55 * fade), 2.5)
+	draw_arc(echo.pos, radius * 0.72, 0, TAU, 72, Color(col, 0.3 * fade), 1.5)
 
 
 func _marker(p: Vector2, col: Color) -> void:
@@ -212,10 +258,11 @@ func _operator(p: Vector2, angle: float, hero: bool, heavy := false) -> void:
 
 # Add rays on both sides of each corner so thin shadows stay attached to cover.
 func _light(p: Vector2, angle: float, half: float, radius: float, color: Color, shade_outside := false) -> void:
+	var boxes := m.blockers_near(p, radius)
 	var rays := PackedFloat32Array()
 	for i in 65:
 		rays.append(lerpf(-half, half, i / 64.0))
-	for box in m.walls:
+	for box in boxes:
 		for corner in [box.position, box.end, Vector2(box.end.x, box.position.y), Vector2(box.position.x, box.end.y)]:
 			if p.distance_squared_to(corner) > radius * radius:
 				continue
@@ -230,7 +277,7 @@ func _light(p: Vector2, angle: float, half: float, radius: float, color: Color, 
 	var stride := 4 if shade_outside else 1
 	for a in rays:
 		var d := Vector2.from_angle(angle + a)
-		var dist := m.cast_ray(p, d, radius)
+		var dist := m.cast_ray(p, d, radius, boxes)
 		var i := vertices.size()
 		var edge := minf(dist, radius * 0.83) if shade_outside else dist
 		vertices.append(p + d * edge)

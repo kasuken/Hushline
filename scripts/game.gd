@@ -22,7 +22,10 @@ const SCREEN := Rect2(1100, 14, 156, 49)
 const QUIT := Rect2(1272, 14, 94, 49)
 const PRIMARY := Rect2(493, 457, 454, 60)
 const SECONDARY := Rect2(493, 529, 454, 54)
-const BACK := Rect2(493, 598, 454, 53)
+const BACK := Rect2(493, 622, 454, 53)
+const MAP_SCALE := 0.0625
+# Best times from the smaller original layouts are not comparable with the current maps.
+const RECORDS := "records_v2"
 
 enum Mode { MENU, PLAY, PAUSE, WON, LOST, HELP }
 
@@ -48,7 +51,7 @@ func _ready() -> void:
 		if err != OK:
 			push_warning("Could not load profile: " + error_string(err))
 	for i in 3:
-		best[i] = config.get_value("records", Mission.NAMES[i], 0)
+		best[i] = config.get_value(RECORDS, Mission.NAMES[i], 0)
 	sound.muted = config.get_value("audio", "muted", false)
 	reduced_motion = config.get_value("display", "reduced_motion", DisplayServer.accessibility_should_reduce_animation() == 1)
 	add_child(sound)
@@ -69,7 +72,7 @@ func _save() -> void:
 	config.set_value("audio", "muted", sound.muted)
 	config.set_value("display", "reduced_motion", reduced_motion)
 	for i in 3:
-		config.set_value("records", Mission.NAMES[i], best[i])
+		config.set_value(RECORDS, Mission.NAMES[i], best[i])
 	var err := config.save("user://profile.cfg")
 	if err != OK:
 		push_warning("Could not save profile: " + error_string(err))
@@ -367,25 +370,26 @@ func _clock(seconds: int) -> String:
 func _overlay() -> void:
 	draw_rect(Rect2(Vector2.ZERO, CENTER * 2), Color("05090fb8"))
 	var help := mode == Mode.HELP
-	var box := Rect2(452, 125, 536, 565) if help else Rect2(452, 182, 536, 447)
+	var box := Rect2(452, 117, 536, 583) if help else Rect2(452, 182, 536, 447)
 	draw_rect(box, Color("0c151efa"))
 	draw_rect(box, Color("36474e"), false, 1)
 	draw_rect(Rect2(box.position, Vector2(box.size.x, 4)), RED if mode == Mode.LOST else LIME)
 	if help:
-		_center("FIELD MANUAL", 201, 52, WHITE, TITLE)
+		_center("FIELD MANUAL", 193, 52, WHITE, TITLE)
 		var rows := [["Move  /  Sneak", "W A S D   /   Shift"], ["Aim  /  Fire", "Mouse   /   Left click"],
-			["Reload", "R"], ["Disable relay", "Hold E"], ["Pause  /  Resume", "Esc"],
+			["Reload", "R"], ["Disable relay", "Hold E"], ["Open  /  close door", "E"], ["Pause  /  Resume", "Esc"],
 			["Toggle audio  /  Fullscreen", "M   /   F11"],
 			["Reduced motion: " + ("ON" if reduced_motion else "OFF"), "F8"]]
 		for i in rows.size():
-			var y := 243 + i * 36
+			var y := 232 + i * 33
 			_text(rows[i][0], 495, y, 19)
 			_text(rows[i][1], 494, y, 19, LIME, BODY, 451, HORIZONTAL_ALIGNMENT_RIGHT)
-			draw_line(Vector2(495, y + 13), Vector2(945, y + 13), Color("29353e"))
-		_center("Running and gunfire alert guards. Aim to spot them.", 506, 18, GRAY)
-		_center("Red rings mark footsteps. Avoid red sight cones.", 531, 18, GRAY)
-		_center("Green kits restore health. The last relay triggers", 556, 18, GRAY)
-		_center("Lockdown. Stay in EXFIL for 5 seconds to escape.", 581, 18, GRAY)
+			draw_line(Vector2(495, y + 12), Vector2(945, y + 12), Color("29353e"))
+		_center("Running and gunfire alert guards. Aim to spot them.", 505, 18, GRAY)
+		_center("Doors block sight, but guards nearby hear them move.", 528, 18, GRAY)
+		_center("Red rings mark footsteps. Avoid red sight cones.", 551, 18, GRAY)
+		_center("Green kits restore health. The last relay triggers", 574, 18, GRAY)
+		_center("Lockdown. Stay in EXFIL for 5 seconds to escape.", 597, 18, GRAY)
 		_button(BACK, "back", "BACK", true)
 		return
 	_center(Mission.NAMES[selected], 245, 22, GRAY, BOLD)
@@ -418,26 +422,32 @@ func _hud() -> void:
 	else:
 		_text("DISABLE RELAYS", 49, 89, 28, WHITE, BOLD)
 		_text("%d / 3" % (3 - m.relays.size()), 247, 89, 27, GOLD, BOLD)
-	var map := Rect2(1199, 34, 204.8, 128)
+	var map := Rect2(Vector2(1403, 34) - Vector2(Mission.SIZE.x * MAP_SCALE, 0), Mission.SIZE * MAP_SCALE)
 	draw_rect(map.grow(9), PANEL)
 	draw_rect(map, Color("19252e"))
 	for wall in m.walls:
-		draw_rect(Rect2(map.position + wall.position * 0.08, wall.size * 0.08), Color("49606c"))
+		draw_rect(Rect2(map.position + wall.position * MAP_SCALE, wall.size * MAP_SCALE), Color("49606c"))
+	for prop in m.props:
+		draw_rect(Rect2(map.position + prop.position * MAP_SCALE, prop.size * MAP_SCALE), Color("34464f"))
+	for door in m.doorways:
+		var rect: Rect2 = door.rect
+		draw_rect(Rect2(map.position + rect.position * MAP_SCALE, rect.size * MAP_SCALE).grow(0.6),
+				Color(LIME, 0.45) if door.open else Color("ff9a3c"))
 	if extracting:
 		_lockdown_hud(map)
 	for kit in m.kits:
-		var pos := map.position + kit * 0.08
+		var pos := map.position + kit * MAP_SCALE
 		draw_line(pos - Vector2(3, 0), pos + Vector2(3, 0), Color("5debbb"), 2)
 		draw_line(pos - Vector2(0, 3), pos + Vector2(0, 3), Color("5debbb"), 2)
-	draw_arc(map.position + m.start * 0.08, 6, 0, TAU, 20, LIME if extracting else GRAY, 2)
+	draw_arc(map.position + m.start * MAP_SCALE, 6, 0, TAU, 20, LIME if extracting else GRAY, 2)
 	for relay in m.relays:
-		var p := map.position + relay * 0.08
+		var p := map.position + relay * MAP_SCALE
 		draw_colored_polygon(PackedVector2Array([p + Vector2.UP * 6, p + Vector2.RIGHT * 6,
 			p + Vector2.DOWN * 6, p + Vector2.LEFT * 6]), GOLD)
 	for g in m.patrol.guards:
 		if g.hp > 0 and m.can_see(g.pos):
-			draw_circle(map.position + g.pos * 0.08, 3, RED)
-	var hero := map.position + m.player * 0.08
+			draw_circle(map.position + g.pos * MAP_SCALE, 3, RED)
+	var hero := map.position + m.player * MAP_SCALE
 	var dir := Vector2.from_angle(m.angle)
 	draw_colored_polygon(PackedVector2Array([hero + dir * 9, hero + dir.rotated(2.37) * 7,
 		hero + dir.rotated(-2.37) * 7]), LIME)
@@ -464,12 +474,19 @@ func _hud() -> void:
 		draw_rect(Rect2(origin, Vector2(222, 45)), PANEL)
 		_text("HOLD  E   /   DISABLE", origin.x, origin.y + 30, 22, GOLD, BOLD, 222, HORIZONTAL_ALIGNMENT_CENTER)
 		draw_rect(Rect2(origin + Vector2(0, 43), Vector2(222 * m.progress / Mission.LINK, 4)), GOLD)
+	elif m.near_door >= 0:
+		var door := m.doorways[m.near_door]
+		var blocked: bool = door.open and m.doorway_blocked(door)
+		var prompt := "DOORWAY BLOCKED" if blocked else ("E   /   CLOSE DOOR" if door.open else "E   /   OPEN DOOR")
+		var origin := screen_pos + Vector2(-111, 54)
+		draw_rect(Rect2(origin, Vector2(222, 45)), PANEL)
+		_text(prompt, origin.x, origin.y + 30, 22, GRAY if blocked else LIME, BOLD, 222, HORIZONTAL_ALIGNMENT_CENTER)
 	elif m.message_time > 0 and not (extracting and m.lockdown_time < 3.0):
 		draw_rect(Rect2(560, 108, 320, 43), PANEL)
 		_center(m.message, 138, 24, LIME, BOLD)
 	if m.elapsed < 9 and m.active == -1 and not extracting:
 		draw_rect(Rect2(366, 733, 708, 43), PANEL)
-		_center("WASD   Move       SHIFT   Sneak       LMB   Fire       R   Reload       E   Disable       ESC   Pause", 761, 17)
+		_center("WASD   Move       SHIFT   Sneak       LMB   Fire       R   Reload       E   Relay / Door       ESC   Pause", 761, 17)
 	if m.hurt > 0:
 		draw_arc(screen_pos, 67, m.damage_angle - 0.48, m.damage_angle + 0.48, 20, Color(RED, m.hurt / 0.44), 6)
 	var mouse := get_local_mouse_position()
@@ -498,7 +515,7 @@ func _lockdown_hud(map: Rect2) -> void:
 	elif warning:
 		_center("REINFORCEMENTS INBOUND", 93, 21, WHITE, BOLD)
 	for door in m.doors:
-		var point := map.position + door * 0.08
+		var point := map.position + door * MAP_SCALE
 		var span := m.inward(door).orthogonal() * 5
 		draw_line(point - span, point + span, RED, 4)
 		if warning and door in m.armed_doors:

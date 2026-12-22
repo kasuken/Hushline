@@ -68,7 +68,7 @@ func play(key: String, pan: float = 0.0) -> void:
 		if not voice.playing:
 			voice.stream = _bank[key]
 			voice.volume_db = -7.0 - 3.0 * minf(absf(pan), 1.0)
-			voice.pitch_scale = _rng.randf_range(0.96, 1.04) if key in ["shot", "enemy", "step"] else 1.0
+			voice.pitch_scale = _rng.randf_range(0.96, 1.04) if key in ["shot", "enemy", "step", "door"] else 1.0
 			voice.play()
 			return
 
@@ -226,3 +226,10 @@ func _build_bank() -> void:
 	_burst(0.035, 0.32, 0.0, 0, 0, 0.54, 0.32)
 	_burst(0.12, 0.22, 0.62, 182, 62, 0.28, 0.2)
 	_save("breach")
+
+	# Latch click, a motor-driven slide and the leaf clunking into its frame.
+	_burst(0.0, 0.05, 0.27, 1480, 690, 0.32)
+	_burst(0.035, 0.42, 0.24, 66, 58, 0.3, 0.07)
+	_burst(0.06, 0.36, 0.06, 230, 260)
+	_burst(0.41, 0.17, 0.62, 156, 46, 0.46, 0.28)
+	_save("door")

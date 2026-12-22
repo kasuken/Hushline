@@ -2,21 +2,28 @@ extends RefCounted
 
 const CELL := 40.0
 const RADIUS := 17.0
-const HALF_CONE := 0.78
+const HALF_CONE := 0.58
+const SIGHT := 380.0
+const LOCKDOWN_SIGHT := 500.0
 
 var guards: Array[Dictionary] = []
-var sight := 450.0
+var sight := SIGHT
 var radio_call := ""
+# Centres of doorways that guards slid open during the last step.
+var opened: Array[Vector2] = []
+var _doors: Array[Dictionary] = []
+var _alarms: Dictionary[Vector2, float] = {}
 var _grid := AStarGrid2D.new()
 var _walls: Array[Rect2] = []
+var _sight: Array[Rect2] = []
 var _cover: Array[Rect2] = []
 var _origin: Vector2
 
 
-func setup(bounds: Rect2, walls: Array[Rect2], spawns: Array[Vector2]) -> void:
+func setup(bounds: Rect2, walls: Array[Rect2], spawns: Array[Vector2], doors: Array[Dictionary] = []) -> void:
 	guards.clear()
 	_walls = walls.duplicate()
-	_cover.clear()
+	_doors = doors
 	_origin = bounds.position
 	_grid.clear()
 	_grid.region = Rect2i(Vector2i.ZERO, Vector2i(bounds.size / CELL))
@@ -24,11 +31,32 @@ func setup(bounds: Rect2, walls: Array[Rect2], spawns: Array[Vector2]) -> void:
 	_grid.offset = _origin + _grid.cell_size * 0.5
 	_grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	_grid.update()
+	# Doorways stay walkable on the grid; guards slide closed doors open as they reach them.
 	for wall in walls:
-		_cover.append(wall.grow(RADIUS))
 		_grid.fill_solid_region(Rect2i(_cell(wall.position), Vector2i(wall.size / CELL)))
+	_rebuild()
 	for pos in spawns:
 		spawn(pos, randf_range(-PI, PI))
+
+
+func set_door(door: Dictionary, open: bool) -> void:
+	door.open = open
+	_rebuild()
+
+
+# Guards within earshot of a loud sound leave their beat to investigate it.
+func alarm(origin: Vector2, radius: float) -> void:
+	_alarms[origin] = radius
+
+
+func _rebuild() -> void:
+	_sight = _walls.duplicate()
+	for door in _doors:
+		if not door.open:
+			_sight.append(door.rect)
+	_cover.clear()
+	for box in _sight:
+		_cover.append(box.grow(RADIUS))
 
 
 func spawn(pos: Vector2, angle: float, heavy := false, cooldown := 0.0) -> void:
@@ -44,7 +72,8 @@ func spawn(pos: Vector2, angle: float, heavy := false, cooldown := 0.0) -> void:
 func step(delta: float, player: Vector2, noise_radius: float, lockdown: bool) -> Array[Vector2]:
 	var shots: Array[Vector2] = []
 	radio_call = ""
-	sight = 600.0 if lockdown else 450.0
+	opened.clear()
+	sight = LOCKDOWN_SIGHT if lockdown else SIGHT
 	for g in guards:
 		if g.hp <= 0.0:
 			continue
@@ -54,7 +83,7 @@ func step(delta: float, player: Vector2, noise_radius: float, lockdown: bool) ->
 		var offset: Vector2 = player - g.pos
 		var distance := offset.length()
 		var visible := distance <= sight and (distance < 40 or absf(angle_difference(g.angle, offset.angle())) <= HALF_CONE) \
-				and _clear(g.pos, player, _walls)
+				and _clear(g.pos, player, _sight)
 		if visible:
 			if g.state != "alert":
 				radio_call = "radio_contact"
@@ -73,10 +102,15 @@ func step(delta: float, player: Vector2, noise_radius: float, lockdown: bool) ->
 				g.path.clear()
 				g.repath = 0.0
 		else:
+			var noise := _alarm_near(g.pos)
 			if lockdown or distance <= noise_radius:
 				if g.state == "patrol" and distance <= noise_radius and radio_call.is_empty():
 					radio_call = "radio_noise"
 				_investigate(g, player)
+			elif noise != Vector2.INF:
+				if g.state == "patrol" and radio_call.is_empty():
+					radio_call = "radio_noise"
+				_investigate(g, noise)
 			elif g.state == "alert":
 				_investigate(g, g.target)
 			if g.state == "search" and g.timer <= 0.0:
@@ -95,7 +129,15 @@ func step(delta: float, player: Vector2, noise_radius: float, lockdown: bool) ->
 		if g.footfall.distance_to(g.pos) >= 48:
 			g.footfall = g.pos
 			g.step_age = 0.0
+	_alarms.clear()
 	return shots
+
+
+func _alarm_near(pos: Vector2) -> Vector2:
+	for origin in _alarms:
+		if pos.distance_to(origin) <= _alarms[origin]:
+			return origin
+	return Vector2.INF
 
 
 func _investigate(g: Dictionary, target: Vector2) -> void:
@@ -129,6 +171,13 @@ func _clear(start: Vector2, end: Vector2, obstacles: Array[Rect2]) -> bool:
 	return true
 
 
+func _open_ahead(pos: Vector2, waypoint: Vector2) -> void:
+	for door in _doors:
+		if not door.open and pos.distance_to(waypoint) < 70 and door.rect.grow(RADIUS + 4).has_point(waypoint):
+			set_door(door, true)
+			opened.append(door.rect.get_center())
+
+
 func _move(g: Dictionary, delta: float) -> void:
 	var path: PackedVector2Array = g.path
 	while path.size() > 1 and _clear(g.pos, path[1], _cover):
@@ -136,6 +185,8 @@ func _move(g: Dictionary, delta: float) -> void:
 	if not path.is_empty() and g.pos.distance_to(path[0]) < 2.5:
 		path.remove_at(0)
 	g.path = path
+	if not path.is_empty():
+		_open_ahead(g.pos, path[0])
 	var heading := Vector2.ZERO
 	if not path.is_empty():
 		heading = g.pos.direction_to(path[0])

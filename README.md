@@ -27,7 +27,9 @@ Download `Hushline-Windows-x64.zip` from [Releases](https://github.com/kasuken/H
 
 Choose a map and hit **Deploy**. Find the three gold diamonds on your minimap, hold **E** at each relay, then return to the **EXFIL** circle where you started. You can finish without firing a shot.
 
-- **Watch the corners.** Aim to light up a lane. Outside your cone, a small halo reveals nearby threats while the rest of the map stays dim. Walls block both sight and bullets.
+- **Watch the corners.** Aim to light up a lane. Outside your cone, a small halo reveals nearby threats while the rest of the map stays dim. Walls, furniture and closed doors block both sight and bullets.
+- **Hide and ambush.** Crate stacks, lockers, server racks and desks form tight corners. Wait behind one, let a patrol walk past, then strike before it turns.
+- **Doors are loud.** Tap **E** beside a sliding door to open or close it. Every slide carries: guards within earshot radio in and come to check the door. A red ping means a guard just opened one near you.
 - **Listen for movement.** Red rings reveal nearby footsteps. A rising radio chirp means a guard heard you. A sharp double chirp means you've been spotted.
 - **Choose when to go loud.** Running draws nearby patrols. Gunshots carry farther. Hold **Shift** to sneak past.
 - **Beat your time.** Each map saves your fastest successful extraction locally.
@@ -36,7 +38,7 @@ Choose a map and hit **Deploy**. Find the three gold diamonds on your minimap, h
 
 The third relay trips the alarm. Guards move **45% faster**, spot you from farther away and hunt you even if you sneak. Break their line of sight and head for the green EXFIL circle.
 
-Watch the red doors on the minimap. You have **two seconds** before the first reinforcements enter, including red-armored heavies with twice the health. More waves follow every 15 seconds, with up to two arrivals on Black Dock, three on Switchyard and four on Core Nine.
+Watch the red security doors on the minimap. You have **two seconds** before the first reinforcements enter, including red-armored heavies with twice the health. More waves follow every 15 seconds, with up to two arrivals on Black Dock, three on Switchyard and four on Core Nine.
 
 Stay inside the green EXFIL circle for **five uninterrupted seconds** to escape. You can move and shoot while the ring fills. Stepping outside resets the countdown.
 
@@ -54,9 +56,9 @@ Stay inside the green EXFIL circle for **five uninterrupted seconds** to escape.
 
 | 01 &nbsp; Black Dock | 02 &nbsp; Switchyard | 03 &nbsp; Core Nine |
 | :--- | :--- | :--- |
-| [![A firefight beside a relay between shipping containers](docs/screenshots/black-dock.png)](docs/screenshots/black-dock.png) | [![Sneaking between tracks in the rail depot](docs/screenshots/switchyard.png)](docs/screenshots/switchyard.png) | [![Disabling a relay behind two guards at the cooling facility](docs/screenshots/core-nine.png)](docs/screenshots/core-nine.png) |
-| **Standard · 6 guards** | **Veteran · 8 guards** | **Elite · 10 guards** |
-| Break sightlines between rows of containers. | Time your crossings over exposed tracks. | Slip past patrols in tight service corridors. |
+| [![A guard turns to investigate after the player slides the warehouse door open](docs/screenshots/black-dock.png)](docs/screenshots/black-dock.png) | [![Sneaking from a workshop bench corner behind an unaware guard](docs/screenshots/switchyard.png)](docs/screenshots/switchyard.png) | [![A guard opens a server room door while the player waits beside a rack](docs/screenshots/core-nine.png)](docs/screenshots/core-nine.png) |
+| **Standard · 10 guards** | **Veteran · 13 guards** | **Elite · 16 guards** |
+| Weave between container rows, a crate-filled warehouse and the dockmaster's office. | Time your crossings over exposed tracks between sheds and a control building. | Slip through tight corridors linking server rooms, pump stations and the reactor hall. |
 
 ## Controls
 
@@ -66,6 +68,7 @@ Stay inside the green EXFIL circle for **five uninterrupted seconds** to escape.
 | Aim / fire | Mouse / hold left click |
 | Reload | <kbd>R</kbd> or empty the magazine |
 | Disable a relay | Hold <kbd>E</kbd> for one second |
+| Open / close a door | Tap <kbd>E</kbd> beside it |
 | Pause / resume | <kbd>Esc</kbd> |
 | Toggle sound / fullscreen | <kbd>M</kbd> / <kbd>F11</kbd> |
 | Toggle reduced motion (steady alarm lights, no camera shake) | <kbd>F8</kbd> |
@@ -88,7 +91,7 @@ godot --headless --import
 godot
 ```
 
-Start with [mission.gd](scripts/mission.gd) for map layouts and combat, [patrol.gd](scripts/patrol.gd) for guard behavior, and [field.gd](scripts/field.gd) for sightlines. [game.gd](scripts/game.gd) handles input, menus and the HUD.
+Start with [mission.gd](scripts/mission.gd) for map layouts, doors and combat, [patrol.gd](scripts/patrol.gd) for guard behavior, [field.gd](scripts/field.gd) for sightlines and [arena.gd](scripts/arena.gd) for the map art. [game.gd](scripts/game.gd) handles input, menus and the HUD.
 
 <details>
 <summary><strong>Build and release for Windows</strong></summary>
